@@ -1,0 +1,584 @@
+---
+title: "Application des monuments de Paris"
+author: "Daviet Louis"
+format: html
+editor: visual
+---
+
+# Notebook de préparation des données nécessaires à l'élaboration de l'application Shiny
+
+Ce notebook a pour objectif de préparer et nettoyer les données nécessaires pour alimenter l'application Shiny dédiée aux monuments de Paris. L'application permet de visualiser les monuments historiques, de calculer des itinéraires entre eux, et d'identifier les services autour comme les restaurants ou les stations Vélib'.
+
+Lien vers l'application : <https://pip00wer.shinyapps.io/appshiny/>
+
+# Initialisation du projet
+
+Avant de commencer toute manipulation de données, nous importons les packages nécessaires pour le traitement, la visualisation, et l'interrogation des APIs.
+
+## Importation des packages
+
+```{r}
+library(dplyr)
+library(sf)
+library(stringr)
+library(leaflet)
+library(osrm)
+library(jsonlite)
+library(tidyverse)
+library(janitor)
+library(gt)
+library(shiny)
+```
+
+Ci-dessous les packages qui ont été nécéssaire à l'extraction des images
+
+```{r}
+library(rvest)
+library(httr)
+library(stringr)
+library(xml2)
+```
+
+## Chargement des données
+
+On commence par charger les différentes sources de données. Cela inclut : - La localisation et la fréquentation des monuments historiques. - La base des immeubles protégés au titre des monuments historiques. - Les fonds de carte pour Paris et sa petite couronne. - Les données de restauration provenant d’OpenStreetMap.
+
+```{r}
+#Pour les monuments, fréquentation + localisation
+#Base de monument historique
+posM <- read.csv("data/raw/liste-coordonnees-gps-des-monuments.csv", 
+                 header = TRUE, sep = ",", encoding = "latin1")
+
+#Base des Immeubles protégés au titre des Monuments Historiques
+url <- "https://data.culture.gouv.fr/api/explore/v2.1/catalog/datasets/liste-des-immeubles-proteges-au-titre-des-monuments-historiques/exports/geojson?lang=fr&refine=region%3A%22%C3%8Ele-de-France%22&refine=departement_en_lettres%3A%22Paris%22&refine=departement_en_lettres%3A%22Hauts-de-Seine%22&refine=departement_en_lettres%3A%22Val-de-Marne%22&refine=departement_en_lettres%3A%22Seine-Saint-Denis%22&facet=facet(name%3D%22departement_en_lettres%22%2C%20disjunctive%3Dtrue)&timezone=Europe%2FBerlin"
+
+test <- sf::st_read(url)
+
+#Base Restauration - France - données OSM pour la restauration
+url_res <- "https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/osm-france-food-service/exports/geojson?lang=fr&refine=meta_name_reg%3A%22%C3%8Ele-de-France%22&timezone=Europe%2FBerlin"
+base_res <- sf::st_read(url_res)
+saveRDS(base_res, "data/raw/base_res.RDS")
+
+#Fond de carte
+map_com <- readRDS("data/geo/map_com.RDS")
+map_dep <- readRDS("data/geo/map_dep.RDS")
+map_ept <- readRDS("data/geo/map_ept.RDS")
+
+```
+
+# Nettoyage de données
+
+## Préparation des monuments
+
+On commence par joindre les bases liées aux monuments hsitoriques pour avoir leur localisation puis on étoffe avec la base des immeubles protégés en filtrant par type.
+
+```{r}
+#Créer un sf avec les bonnes coordonnées
+posM_sf <- st_as_sf(posM, coords = c("longitude", "latitude"), crs = 4326)
+
+#Harmoniser le CRS de la carte des départements
+map_dep <- st_transform(map_dep, crs = st_crs(posM_sf))
+
+#Jointure spatiale
+posM_dep <- st_join(posM_sf, map_dep, join = st_intersects)
+
+#Filtrage Paris Petite Couronne
+posM_dep <- posM_dep %>% 
+  filter(dep_code %in% c(75, 92,93,94))
+
+#Récupération des informations de la base des immeubles protégés en ne gardant que monument, cathédrale, châteru et basilique
+data <- test %>% 
+  mutate(type = denomination_de_l_edifice,
+         nom = titre_editorial_de_la_notice,
+         dep = departement_format_numerique,
+         reg = region,
+         com = commune_forme_index,
+         date = datation_de_l_edifice,
+         auteur = auteur_de_l_edifice,
+         historique = historique)%>% 
+  select(type, nom, dep, reg, com, date, auteur, historique) %>%
+  filter(type %in% c('monument', 'cathédrale', 'château', 'basilique;square'))
+
+#Conversion des noms des colonnes pour ajouter les monuments historiques à la base des immeubles protégés
+posM_dep <- posM_dep %>% mutate(nom = name,
+                    dep = dep_code) %>% 
+  select(nom, dep)
+
+#Combinaison des deux bases pour avoir la base finale des points que l'on souhaite dans paris et sa petite couronne
+df <- bind_rows(data, posM_dep)
+```
+
+## Nettoyage de la base des restaurants
+
+Le nettoyage des données passe par : - Filtrer pour Paris et la petite couronne - Harmoniser les différentes colonnes pour pouvoir les exploiter - Créer des popups HTML pour affichage sur les cartes
+
+```{r}
+restau <- base_res %>%
+  filter(meta_code_dep %in% c("75", "92", "93", "94")) %>%
+  mutate(
+    Type = case_when(
+      type == "restaurant" ~ "Restaurant",
+      type %in% c("fast_food", "food_court") ~ "Restauration rapide",
+      type %in% c("cafe", "ice_cream") ~ "Café et desserts",
+      type %in% c("bar", "pub", "biergarten") ~ "Bar et pub",
+      TRUE ~ "Autre" # Pour tout ce qui ne rentre pas dans les catégories précédentes
+    ),
+    Accessibilite = case_when(
+      wheelchair %in% c("yes", "designated") ~ "Accessible",
+      wheelchair %in% c("limited", "partial") ~ "Partiellement accessible",
+      wheelchair == "no" ~ "Non accessible",
+      wheelchair %in% c("NA", "unknown") ~ "Inconnu",
+      TRUE ~ "Inconnu"
+    ),
+    Emporter = case_when(takeaway %in% c("yes", "only", "sandwitches") ~ "Oui", TRUE ~ "Non"),
+    Vegetarien = case_when(vegetarian %in% c("yes") ~ "Oui", TRUE ~ "Non"),
+    Vegan = case_when(vegan %in% c("yes") ~ "Oui", TRUE ~ "Non"),
+    Cuisine = map_chr(cuisine, paste, collapse = ", "),
+    Cuisine = if_else(Cuisine == "", "Non précisé", Cuisine),
+    Telephone = if_else(is.na(phone), "Non précisé", phone),
+    Site = if_else(is.na(website), "Non précisé", website),
+    Nom=name,
+    popup = paste0(
+      "<b>", name, "</b><br>",
+      "<b>Type : </b>", Type, "<br>",
+      "<b>Cuisine : </b>", Cuisine, "<br>",
+      "<b>Accessibilité handicapé: </b>", Accessibilite, "<br>",
+      "<b>Vente à emporter : </b>", Emporter, "<br>",
+      "<b>Végétarien : </b>", Vegetarien, "<br>",
+      "<b>Vegan : </b>", Vegan, "<br>",
+      "<b>Téléphone : </b>", Telephone, "<br>",
+      "<b>Site web : </b>", Site
+    )
+  ) %>% 
+  select(Nom, Telephone, Site, Cuisine, Type, Accessibilite, Emporter, Vegetarien, Vegan, popup)
+
+saveRDS(restau, "data/stg/restau.RDS")
+```
+
+# Cartographie rapide
+
+Une première visualisation rapide permet de vérifier que les coordonnées des monuments sont correctement chargées et localisées sur la carte.
+
+```{r}
+
+leaflet() %>% addTiles() %>% 
+  addMarkers(data=df,
+             label = ~nom)
+```
+
+## Calcul d’itinéraire et visualisation avec buffer
+
+Nous pouvons calculer un itinéraire entre deux monuments et créer une zone tampon autour de celui-ci pour identifier les points d’intérêt à proximité.
+
+```{r}
+iti<- osrmRoute(dst = df[28,],src = df[64,],osrm.profile = "foot")
+str(iti)
+
+tour <- st_buffer(x= iti,dist = c(1000),nQuadSegs = 100)
+
+
+leaflet() %>% addTiles() %>% 
+  addMarkers(data=df,
+             label = ~nom) %>% 
+  addPolylines(data = iti, color = "blue", weight = 4)%>%
+          addPolygons(data=tour,
+                      col="red",
+                      weight = 1)
+```
+
+# Alimentation des données
+
+## Intégration des données Vélib’
+
+Ce bloc récupère les positions et les disponibilités en temps réel des stations Vélib’ via l’API Velib. Ces informations seront utilisées pour enrichir la carte interactive.
+
+```{r}
+url <- "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json"
+response <- GET(url = url)
+DispoVelib <- fromJSON(rawToChar(response$content))
+DispoVelib <- DispoVelib$data$stations
+
+url <- "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_information.json"
+response <- GET(url = url)
+GeoVelib <- fromJSON(rawToChar(response$content))
+GeoVelib <- GeoVelib$data$stations
+
+GeoFinal <- GeoVelib %>% 
+  select(station_id,name, lat, lon) %>% 
+  left_join(DispoVelib)
+
+Velib <- st_as_sf(GeoFinal, coords = c('lon', 'lat'), crs = 4326)
+```
+
+Le bloc ci-dessus récupère grâce à l'api velib les positions et les stock de Velib en temps réel dans la ville de Paris.
+
+## Ajout des images des monuments
+
+Pour rendre l’application plus attractive, nous récupérons des images depuis le site Monumentum. La fonction ci-dessous fait une recherche du monument et extrait la première image disponible.
+
+```{r, eval = FALSE}
+image <- function(name){
+  url <- paste0('https://monumentum.fr/recherche/', name)
+  
+  tryCatch({
+    response <- read_html(url)
+    links_nodes <- html_nodes(response, "a")
+    url_links <- html_attr(links_nodes, "href")
+    validUrl <- str_subset(url_links, "^https://monumentum.fr/monument-historique/*")
+    
+    if(length(validUrl) == 0) return(NA)
+    
+    response <- read_html(validUrl[1])
+    img_nodes <- html_nodes(response, 'img')
+    img_links <- html_attr(img_nodes, 'src')
+    
+    if(length(img_links) < 2) return(NA)
+    
+    return(img_links[2])
+  }, error = function(e) {
+    return(NA)
+  })
+}
+
+df <- df %>%
+  mutate(
+    nom = ifelse(is.na(nom), "", nom),
+    com = ifelse(is.na(com), "", com),
+    urlForm = str_replace_all(tolower(paste(nom, com, sep = " ")), "[' ]", "+")
+  ) 
+df$img_url <- sapply(df$urlForm, image)
+```
+
+Cette fonction vient tout d'abord effectuer une recherche sur le site monumentum, qui référence un grand nombre de monument avec notamment une photo. Je commence donc par faire une première requête afin de récupérer le premier lien vers la page du monument. Une fois cette page récupérée, je récupère les balises d'image afin de récupérer la deuxième photo du site qui est la photo du monument. J'applique donc cette fonction à l'ensemble de ma table.
+
+```{r, eval = FALSE}
+df$popup <- paste0(
+  "<b>", df$nom, "</b><br>",
+  "<b>", df$auteur, "</b><br>",
+  "<b>", df$date, "</b><br>",
+  ifelse(!is.na(df$img_url),
+         paste0('<img src="', df$img_url, '" width="200"><br>'),
+         ""),
+  df$historique
+)
+
+saveRDS(df,'data/stg/monument.RDS')
+```
+
+On charge la version finale de df ici, pour éviter d'avoir à refaire tourner le scrapping d'image
+
+```{r}
+df <- readRDS("data/stg/monument.RDS")
+```
+
+# Première visualition des données
+
+Nous ajoutons les monuments, les stations Vélib’, et les itinéraires sur une seule carte avec des contrôles pour activer/désactiver les couches.
+
+```{r}
+# Icône pour les Vélib' (ou juste un cercle coloré)
+velib_icon <- makeIcon(
+  iconUrl = "https://cdn-icons-png.flaticon.com/512/684/684908.png",  # ou une icône vélo
+  iconWidth = 12, iconHeight = 12
+)
+monument_icon <- makeIcon(
+  iconUrl = "https://cdn-icons-png.flaticon.com/512/684/684908.png",  # icône monument
+  iconWidth = 24, iconHeight = 24
+)
+leaflet() %>%
+  addTiles() %>%
+  addProviderTiles('Esri.WorldTopoMap') %>%
+
+  # Groupe monuments
+  addMarkers(data = df,
+             label = ~nom,
+             icon = monument_icon,
+             popup = ~popup,
+             group = "Monuments") %>%
+
+  # Groupe Vélib
+  addMarkers(data = Velib,
+             label = ~name,
+             icon = velib_icon,
+             group = "Vélib") %>%
+
+  # Ajouter des contrôles pour activer/désactiver les couches
+  addLayersControl(
+    overlayGroups = c("Monuments", "Vélib"),
+    options = layersControlOptions(collapsed = FALSE)
+  )
+```
+
+# Développement des fonctions pour l'application shiny
+
+## Fonctions utilitaires pour Velib
+
+```{r}
+loadVelib <- function(){
+  url <- "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json"
+  response <- GET(url = url)
+  DispoVelib <- fromJSON(rawToChar(response$content))
+  DispoVelib <- DispoVelib$data$stations
+  
+  url <- "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_information.json"
+  response <- GET(url = url)
+  GeoVelib <- fromJSON(rawToChar(response$content))
+  GeoVelib <- GeoVelib$data$stations
+  
+  GeoFinal <- GeoVelib %>% 
+    select(station_id,name, lat, lon) %>% 
+    left_join(DispoVelib)
+  
+  GeoFinal <- GeoFinal %>% 
+    mutate(separeteCol = map(num_bikes_available_types, ~ colSums(.x, na.rm = TRUE))) %>%
+    unnest_wider(separeteCol)
+  
+  Velib <- st_as_sf(GeoFinal, coords = c('lon', 'lat'), crs = 4326)
+  
+  Velib$popup <- paste0(
+    "<b>Station : </b>", Velib$name, "<br>",
+    "<b>Nombre de Vélib mécanique' : </b>", Velib$mechanical, "<br>",
+    "<b>Nombre de Vélib électrique' : </b>", Velib$ebike, "<br>",
+    "<b>Nombre de places : </b>", Velib$numDocksAvailable
+  )
+  
+  return(Velib)
+}
+Velib <- loadVelib()
+```
+
+## Fonction de calcul d'itinéraire
+
+```{r}
+calculIti <- function(dep, arr, mode = "car") {
+  dep_point <- df[df$nom == {{dep}}, ]
+  arr_point <- df[df$nom == {{arr}}, ]
+  
+  if (nrow(dep_point) == 0 || nrow(arr_point) == 0) {
+    stop("Départ ou arrivée introuvable dans df.")
+  }
+  
+  iti <- osrmRoute(src = dep_point, dst = arr_point, osrm.profile = {{mode}})
+  return(iti)
+}
+iti_test <- calculIti("Statue de Jeanne d'Arc", "Obélisque Louis XV", mode = "foot")
+iti_test
+```
+
+## Fonctions pour calculer le buffer autour de l'itinéraire
+
+```{r}
+calcul_tour <- function(iti, dist) {
+  tour <- st_buffer(x = iti, dist = dist, nQuadSegs = 100)
+  return(tour)
+}
+tour_test <- calcul_tour(iti_test, dist = 100)
+tour_test
+```
+
+## Fonction pour la carte des monuments et les itinéraires
+
+Cette fonction utilise toutes celles définis ci-dessus.
+
+```{r}
+carte1 <- function(data, iti, buffer) {
+  m <- leaflet() %>%
+    addTiles() %>%
+    addProviderTiles('Esri.WorldTopoMap') %>%
+    addMarkers(
+      data = {{data}},
+      label = ~ nom,
+      icon = monument_icon,
+      popup = ~ popup,
+      popupOptions = popupOptions(
+        maxWidth = 300,
+        maxHeight = 200,
+        autoPan = TRUE,
+        closeButton = TRUE
+      ),
+      group = "Monuments"
+    ) %>%
+    addMarkers(
+      data = Velib,
+      label = ~ name,
+      popup = ~ popup,
+      popupOptions = popupOptions(
+        maxWidth = 300,
+        maxHeight = 200,
+        autoPan = TRUE,
+        closeButton = TRUE
+      ),
+      icon = velib_icon,
+      group = "Vélib"
+    ) %>%
+    addPolylines(
+      data = {{iti}},
+      color = "blue",
+      weight = 4,
+      group = "Itinéraire"
+    ) %>%
+    addPolygons(data = buffer,
+                col = "red",
+                weight = 1)
+  
+  coords <- sf::st_coordinates(iti)
+  lng_range <- range(coords[, "X"])
+  lat_range <- range(coords[, "Y"])
+  
+  m <- m %>% fitBounds(
+    lng1 = lng_range[1],
+    lat1 = lat_range[1],
+    lng2 = lng_range[2],
+    lat2 = lat_range[2]
+  )
+  
+  m %>%
+    addLayersControl(overlayGroups = c("Vélib"),
+                     options = layersControlOptions(collapsed = FALSE))
+}
+carte1(df, iti_test, tour_test)
+```
+
+## Fonctions permettant d'afficher des informations dans la future application shiny
+
+```{r}
+renderInfoBlocks <- function(iti) {
+
+  # Extraire les données
+  distance <- if (!is.null(iti$distance)) round(iti$distance, 2) else NA
+  duration <- if (!is.null(iti$duration)) round(iti$duration, 1) else NA
+
+  # Créer les blocs avec CSS
+  div(
+    style = "display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;",
+    block("Distance (km)", distance),
+    block("Durée (min)", duration),
+  )
+}
+
+# Fonction auxiliaire pour chaque bloc
+block <- function(title, value) {
+  div(
+    style = "flex: 1 1 120px; padding: 10px; border: 1px solid #ccc; border-radius: 6px; text-align: center; background-color: #f5f5f5;",
+    strong(style = "display: block; font-size: 14px; color: #555;", title),
+    span(style = "font-size: 20px; color: #222;", value)
+  )
+}
+
+renderInfoBlocks(iti_test)
+```
+
+## Fonction de calcul d'un buffer
+
+```{r}
+calcul_buffer <- function(monument, tour){
+  return(st_buffer(x = monument, dist = c(tour), nQuadSegs = 100))
+}
+
+buffer_monument <- calcul_buffer(df[df$nom == "Statue de Jeanne d'Arc", ], 100)
+buffer_monument
+```
+
+## Fonction pour récupérer les n stations proches d'un monument
+
+```{r}
+stations_velib_plus_proches <- function(monument_dep, n = 3){
+  # Calcul des distances
+  monument_dep <- df[df$nom == monument_dep, ]
+  distances <- st_distance(monument_dep, Velib)
+  
+  tab <- Velib %>%
+    mutate(distance_m = as.numeric(distances)) %>%
+    slice_min(order_by = distance_m, n = n) %>% 
+    st_drop_geometry() %>% 
+    select("name", "numBikesAvailable", "mechanical", "ebike") %>% 
+    gt()
+  
+  return(tab)
+}
+
+# Exemple : récupérer les 3 stations les plus proches de la Statue de Jeanne d'Arc
+stations_proches <- stations_velib_plus_proches(
+  monument_dep = "Statue de Jeanne d'Arc", 
+  n = 3
+)
+
+stations_proches <- stations_velib_plus_proches("Statue de Jeanne d'Arc", n = 3)
+stations_proches
+```
+
+## Fonctions servant à identifier des éléments au sein d'un buffer
+
+```{r}
+monuments_autour <- function(tour) {
+  tab <- df[st_intersects(df, tour, sparse = FALSE), ]
+  return(tab)
+}
+monuments_dans_buffer <- monuments_autour(tour_test)
+monuments_dans_buffer
+restau_autour <- function(tour, restau) {
+  tab <- restau[st_intersects(restau, tour, sparse = FALSE), ] %>%
+    select(Nom, Type, Emporter, Cuisine, popup)
+  return(tab)
+}
+restaurants_dans_buffer <- restau_autour(tour_test, restau)
+restaurants_dans_buffer
+```
+
+## Fonction pour visualier les monuments dans un buffer
+
+```{r}
+carte_buff <- function(buffer, restaus_in_buffer) {
+  m <- leaflet() %>%
+    addTiles() %>%
+    addProviderTiles('Esri.WorldTopoMap') %>%
+    
+    # Groupe monuments
+    addMarkers(
+      data = df,
+      label = ~ nom,
+      icon = monument_icon,
+      popup = ~ popup,
+      popupOptions = popupOptions(
+        maxWidth = 300,
+        maxHeight = 200,
+        autoPan = TRUE,
+        closeButton = TRUE
+      ),
+      group = "Monuments"
+    ) %>%
+    
+    # Ajout des restaurants filtrés
+    addMarkers(
+      data = restaus_in_buffer,
+      label = ~ Nom,
+      popup = ~ popup,
+      popupOptions = popupOptions(
+        maxWidth = 300,
+        maxHeight = 200,
+        autoPan = TRUE,
+        closeButton = TRUE
+      ),
+      icon = velib_icon,
+      group = "Restaurants"
+    ) %>%
+    
+    addPolygons(data = buffer,
+                col = "red",
+                weight = 1)
+  
+  coords <- sf::st_coordinates(buffer)
+  m %>% fitBounds(min(coords[, 1]), min(coords[, 2]), max(coords[, 1]), max(coords[, 2]))
+}
+carte_buff(buffer_monument, restaus_in_buffer = restau_autour(buffer_monument, restau))
+```
+
+## Changement par rapport à la dernière version
+
+La première version de l’application avait été conçue dans une optique mobile. À ce titre, l’utilisation détournée de la fonction renderUI de Shiny permettait d’afficher les onglets en bas de l’écran, à l’image de la plupart des applications mobiles. Cependant, une fois l’application mise en ligne, cette approche a généré plusieurs problèmes de performances.
+
+Pour cette raison, la seconde version revient à un Shiny classique, respectant la structure client/serveur afin d’optimiser les performances. L’onglet «statistiques» a été supprimé : malgré la classification déjà réalisée, il était difficile d’inclure et de justifier cet onglet dans une application destinée à l’exploration touristique de Paris. Il a donc été remplacé par un onglet simple servant à la fois de guide utilisateur et de présentation l’application.
+
+Le deuxième onglet a également été profondément revu. La base des biens d’équipements ne pouvant être exploitée comme prévu et étant jugée trop peu informative par rapport aux attentes des utilisateurs, j’ai choisi d’intégrer une nouvelle base de données: celle des restaurants issue des données OpenStreetMap (OSM). Ce changement permet d’élargir la possibilité d’utiliser n’importe quelle source de données fournissant des informations sur les points d’intérêt autour des monuments. Cet onglet permet désormais de repérer autour du monument choisi, les restaurants, bar à proximité et de calculer le temps à pieds.
+
+Enfin, l’application a été repensée graphiquement pour offrir une interface plus agréable et intuitive.

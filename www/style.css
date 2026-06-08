@@ -1,0 +1,405 @@
+/* Variables CSS */
+:root {
+  --primary-color: #e3002c;
+  --secondary-color: #f8f9fa;
+  --text-color: #333;
+  --border-color: #dee2e6;
+  --shadow: 0 2px 4px rgba(0,0,0,0.1);
+  --header-height: 70px;
+}
+
+/* Styles généraux */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  margin: 0;
+}
+
+/* Header fixe */
+.header-container {
+  position: fixed;
+  top: 0;
+  width: 100%;
+  height: var(--header-height);
+  background: rgba(255, 255, 255, 0.95);
+  border-bottom: 1px solid var(--border-color);
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+}
+
+.header-container img { 
+  height: 45px; 
+}
+
+/* Contenu principal */
+.main-container {
+  margin-top: var(--header-height);
+  padding: 0;
+}
+
+/* Onglets */
+.nav-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  background: white;
+  border: none;
+  box-shadow: var(--shadow);
+}
+
+.nav-tabs > li { 
+  margin-bottom: 0; 
+  flex: 1; 
+  text-align: center; 
+}
+
+.nav-tabs > li > a {
+  border: none;
+  color: #666;
+  font-weight: 500;
+  padding: 12px 18px;
+  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  transition: all 0.3s ease;
+  position: relative;
+}
+
+.nav-tabs > li > a i { 
+  margin-right: 6px; 
+}
+
+.nav-tabs > li.active > a {
+  color: var(--primary-color);
+  font-weight: 600;
+  background-color: #fff5f6;
+  border-radius: 6px 6px 0 0;
+}
+
+.nav-tabs > li.active > a::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0; 
+  right: 0;
+  height: 3px;
+  background: var(--primary-color);
+}
+
+/* Contenu des onglets */
+.tab-content {
+  background: white;
+  box-shadow: var(--shadow);
+  border-radius: 0 0 8px 8px;
+}
+
+.tab-pane { 
+  padding: 25px; 
+  min-height: 600px; 
+}
+
+/* Titres */
+h3 { 
+  color: var(--primary-color); 
+  font-weight: 300; 
+  font-size: 26px; 
+  margin-bottom: 20px; 
+}
+
+h4 {
+  color: var(--text-color);
+  margin-bottom: 15px;
+}
+
+h5 {
+  color: #495057;
+  margin-bottom: 10px;
+}
+
+/* Cartes d'information */
+.info-card {
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
+}
+
+.info-card:hover {
+  box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+  transform: translateY(-2px);
+}
+
+
+/* Message d'attente */
+.waiting-message {
+  text-align: center;
+  color: #666;
+  padding: 40px 20px;
+  font-size: 16px;
+}
+
+.waiting-message i {
+  display: block;
+  margin-bottom: 15px;
+  color: var(--primary-color);
+}
+
+/* Blocs d'information */
+.info-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.info-block {
+  flex: 1 1 120px;
+  padding: 10px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  text-align: center;
+  background-color: #fff7f8;
+  border: 1px solid #f3c3ca;
+}
+
+.info-block-title {
+  display: block;
+  font-size: 14px;
+  color: var(--primary-color);
+  font-weight: bold;
+}
+
+.info-block-value {
+  font-size: 20px;
+  color: #222;
+}
+
+.table-container {
+  display: flex;
+  gap: 10px;
+}
+
+.table-container > .table-col {
+  flex: 1 1 0;
+}
+
+.table-container > .table-col.hidden {
+  display: none;
+}
+
+/* Style des datatables */
+table.dataTable thead th {
+  background-color: #fff1f3;
+  color: var(--primary-color);
+  font-weight: 600;
+  border-bottom: 2px solid var(--primary-color);
+}
+
+table.dataTable tbody tr:hover {
+  background-color: #fff7f8; 
+}
+
+
+/* Boutons */
+.btn {
+  border-radius: 6px;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.btn-danger {
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
+}
+
+.btn-danger:hover {
+  background-color: #c4001f;
+  border-color: #c4001f;
+}
+
+/* Styles pour la documentation */
+.doc-header {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  text-align: center;
+  padding: 30px;
+  margin-bottom: 25px;
+}
+
+.doc-header h2 {
+  margin: 0;
+  font-weight: 300;
+  font-size: 32px;
+}
+
+.doc-header p {
+  font-size: 18px;
+  margin: 15px 0 0 0;
+  opacity: 0.9;
+}
+
+.doc-section {
+  margin-bottom: 25px;
+}
+
+.doc-section h3 {
+  color: var(--primary-color);
+  border-bottom: 2px solid var(--primary-color);
+  padding-bottom: 10px;
+  margin-bottom: 20px;
+}
+
+.guide-section {
+  margin-bottom: 25px;
+  padding: 20px;
+  border-radius: 8px;
+}
+
+.guide-itineraire {
+  border-left: 4px solid #007bff;
+  background-color: #f8f9ff;
+}
+
+.guide-exploration {
+  border-left: 4px solid #28a745;
+  background-color: #f8fff9;
+}
+
+.guide-section h4 {
+  margin-top: 0;
+}
+
+.guide-itineraire h4 {
+  color: #007bff;
+}
+
+.guide-exploration h4 {
+  color: #28a745;
+}
+
+.guide-section ul {
+  line-height: 1.8;
+}
+
+.feature-card {
+  text-align: center;
+  padding: 20px;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  height: 200px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.feature-card i {
+  font-size: 40px;
+  margin-bottom: 15px;
+}
+
+.feature-card h5 {
+  color: #333;
+  margin-bottom: 10px;
+}
+
+.feature-card p {
+  margin: 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.feature-mapping i { color: #007bff; }
+.feature-velib i { color: #28a745; }
+.feature-restaurant i { color: #dc3545; }
+
+.data-source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+}
+
+.data-source-card {
+  padding: 15px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: #f8f9fa;
+}
+
+.data-source-card h5 {
+  color: #495057;
+  margin-top: 0;
+}
+
+.data-source-card p {
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.data-source-card p:last-child {
+  margin: 0;
+}
+
+.tech-list {
+  line-height: 1.6;
+}
+
+.tech-list code {
+  background: #f1f3f4;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+.doc-footer {
+  background: linear-gradient(45deg, #f093fb 0%, #f5576c 100%);
+  color: white;
+  text-align: center;
+  padding: 25px;
+}
+
+.doc-footer h3 {
+  margin-top: 0;
+  font-weight: 300;
+  color: white;
+}
+
+.doc-footer p {
+  margin-bottom: 0;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .nav-tabs > li { 
+    flex: 100%; 
+  }
+  
+  .nav-tabs > li > a { 
+    font-size: 11px; 
+    padding: 10px 8px; 
+  }
+  
+  .info-blocks {
+    flex-direction: column;
+  }
+  
+  .info-block {
+    flex: none;
+  }
+  
+  .feature-card {
+    height: auto;
+    padding: 15px;
+  }
+  
+  .data-source-grid {
+    grid-template-columns: 1fr;
+  }
+}
