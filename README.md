@@ -92,14 +92,7 @@ shiny::runApp("app.R")
 
 Ou depuis RStudio : ouvrir `app.R` → **Run App**.
 
-L'application est accessible sur [http://127.0.0.1:3838](http://127.0.0.1:3838).
-
-## Déploiement
-
-L'application peut être déployée sur [shinyapps.io](https://www.shinyapps.io/) ou [Posit Connect](https://posit.co/products/enterprise/connect/).  
-S'assurer que les fichiers `.RDS` de `data/stg/` et `data/geo/` sont inclus dans le déploiement.
-
-Lien vers l'application : https://pip00wer.shinyapps.io/appshiny/
+L'application est accessible sur : https://pip00wer.shinyapps.io/appshiny/
 ## Auteur
 
 Louis Daviet
